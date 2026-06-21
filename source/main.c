@@ -37,6 +37,8 @@
 #include "filepicker.h"
 #include "ancast.h"
 #include "minini.h"
+#include "crc32.h"
+#include "seeprom.h"
 #include "gpio.h"
 #include "serial.h"
 #include "memory.h"
@@ -254,6 +256,27 @@ u32 _main(void *base)
     // Read OTP and SEEPROM
     crypto_initialize();
     printf("crypto support initialized\n");
+
+#ifdef MINUTE_BOOT1_SATAFIX
+    /* One-shot recovery payload: persistently disable the SATA device and power off. */
+    smc_set_notification_led(LEDRAW_ORANGE_PULSE);
+    crypto_read_seeprom();
+    seeprom.bc.sata_device = SATA_TYPE_NODRIVE;
+    seeprom.bc_crc32 = crc32(&seeprom.bc_size, seeprom.bc_size - sizeof(u32));
+    seeprom_write(&seeprom, 0, sizeof(seeprom) / 2);
+    udelay(10000);
+
+    seeprom_t satafix_readback;
+    seeprom_read(&satafix_readback, 0, sizeof(satafix_readback) / 2);
+    if (satafix_readback.bc.sata_device == SATA_TYPE_NODRIVE &&
+        satafix_readback.bc_crc32 == crc32(&satafix_readback.bc_size, satafix_readback.bc_size - sizeof(u32))) {
+        smc_set_notification_led(LEDRAW_PURPLE);
+    } else {
+        smc_set_notification_led(LEDRAW_RED);
+    }
+    udelay(3000000);
+    smc_power_off();
+#endif
 
     u32 pflags_val = 0;
 
